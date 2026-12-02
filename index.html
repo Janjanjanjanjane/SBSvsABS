@@ -104,32 +104,39 @@ footer{font-size:13px;color:var(--mute)}
 <header class="band">
   <div class="wrap">
     <h1>방청 녹취 정리기</h1>
-    <p>청문회·재판처럼 여러 사람이 3시간 넘게 말한 녹음을, 기자가 바로 기사에 쓸 수 있는 스크립트로 정리합니다. 클로바노트로 받아쓴 결과와 원본 음성을 넣고, 필요한 표시를 골라 Claude에게 맡기세요.</p>
-    <div class="flow"><span><b>1단계</b> 클로바노트 받아쓰기 결과 + mp3</span><span><b>2단계</b> 옵션 선택 → Claude 정리</span><span><b>결과</b> 원음 대조 · 수정 · 내보내기</span></div>
+    <p>청문회·재판처럼 여러 사람이 3시간 넘게 말한 녹음을, 기자가 바로 기사에 쓸 수 있는 스크립트로 정리합니다. 녹음 파일을 올리면 클로바가 화자별로 받아쓰고, 필요한 표시를 골라 Claude에게 맡기면 끝입니다.</p>
+    <div class="flow"><span><b>1단계</b> mp3 → 클로바 받아쓰기 (화자 구분·타임코드)</span><span><b>2단계</b> 옵션 선택 → Claude 정리</span><span><b>결과</b> 원음 대조 · 수정 · 내보내기</span></div>
   </div>
 </header>
 
 <main>
 <section class="band" id="step1">
   <div class="wrap">
-    <div class="head"><span class="step">1단계</span><h2>클로바노트 결과와 원본 음성 불러오기</h2></div>
+    <div class="head"><span class="step">1단계</span><h2>녹음 파일을 올리면 클로바가 받아씁니다</h2></div>
     <div class="grid2">
-      <label class="drop" id="dropScript">
+      <label class="drop" id="dropAudio">
+        <b>원본 음성 파일</b>
+        <span class="small"><b>.mp3</b> 권장 (wav·m4a·mp4도 받아쓰기 가능) · 3시간 이상 가능</span>
+        <span class="name" id="audioName"></span>
+        <input type="file" id="fAudio" accept="audio/*,video/*,.mp3,.m4a,.wav,.mp4">
+      </label>
+      <div class="card">
+        <h3>자동 받아쓰기 · NAVER CLOVA Speech</h3>
+        <p class="small" id="srvState" style="margin:0 0 8px">서버 연결 확인 중…</p>
+        <label class="chk"><input type="checkbox" id="useBoost" checked><span>용어 사전을 인식 힌트로 쓰기<small>2단계 '용어 사전'의 인명·기관명을 더 잘 알아듣게 합니다</small></span></label>
+        <button class="pri" id="sttBtn" disabled>클로바로 받아쓰기 시작</button>
+        <div class="bar" id="sttBarWrap" hidden><i id="sttBar"></i></div>
+        <div class="status" id="sttStatus"></div>
+      </div>
+    </div>
+    <details style="margin-top:16px">
+      <summary>이미 받아쓴 파일이 있다면 (클로바노트 .txt / .srt)</summary>
+      <label class="drop" id="dropScript" style="margin-top:8px;min-height:110px">
         <b>받아쓰기 결과 파일</b>
-        <span class="small">클로바노트에서 내려받은 <b>.txt</b>(참석자·시간 포함) 또는 <b>.srt</b></span>
+        <span class="small">클로바노트 노트 화면의 다운로드에서 받은 <b>.txt</b>("참석자 1 00:12" 다음 줄에 발언) 또는 <b>.srt</b>("화자: 발언" 형식이면 화자도 구분). 이 경우에도 위에 원본 음성을 함께 넣으면 원음 대조와 음량 분석이 됩니다.</span>
         <span class="name" id="scriptName"></span>
         <input type="file" id="fScript" accept=".srt,.txt,text/plain">
       </label>
-      <label class="drop" id="dropAudio">
-        <b>원본 음성 파일</b>
-        <span class="small"><b>.mp3</b> 권장 · 재생·원음 대조와 음량·말 빠르기 분석에 씁니다</span>
-        <span class="name" id="audioName"></span>
-        <input type="file" id="fAudio" accept="audio/*,.mp3,.m4a,.wav">
-      </label>
-    </div>
-    <details class="small" style="margin-top:12px">
-      <summary>클로바노트에서 파일 받는 법</summary>
-      <p>① 클로바노트에 녹음 파일 업로드 → ② 참석자 수를 맞추고 변환 → ③ 노트 화면의 다운로드 메뉴에서 '음성 기록' 텍스트(.txt) 내려받기. 이 페이지는 "참석자 1 00:12" 다음 줄에 발언이 오는 형식을 읽습니다. 다른 도구로 만든 .srt도 됩니다("화자: 발언" 또는 "[화자] 발언" 형식이면 화자도 구분).</p>
     </details>
     <div class="actions">
       <button id="demoBtn">예시 데이터로 해보기</button>
@@ -180,13 +187,19 @@ footer{font-size:13px;color:var(--mute)}
     <label style="display:block;margin-top:12px"><h3>쓸 감정 표현</h3><input type="text" id="toneWords"></label>
     <div class="card" style="margin-top:16px">
       <h3>Claude 연결</h3>
-      <label><span class="small">Anthropic API 키 — 이 브라우저 안에서만 쓰이고 저장소에는 올라가지 않습니다.</span><input type="password" id="apiKey" placeholder="sk-ant-..." autocomplete="off"></label>
-      <label class="chk"><input type="checkbox" id="rememberKey"><span>이 브라우저에 키 기억하기<small>공용 컴퓨터에서는 끄세요</small></span></label>
-      <details><summary>모델 설정</summary>
+      <p class="small" id="claudeState" style="margin:0 0 8px"></p>
+      <div id="keyBox">
+        <label><span class="small">Anthropic API 키 — 이 브라우저 안에서만 쓰이고 저장소에는 올라가지 않습니다.</span><input type="password" id="apiKey" placeholder="sk-ant-..." autocomplete="off"></label>
+        <label class="chk"><input type="checkbox" id="rememberKey"><span>이 브라우저에 키 기억하기<small>공용 컴퓨터에서는 끄세요</small></span></label>
+      </div>
+      <details><summary>모델·서버 설정</summary>
         <div class="grid2">
           <label><span class="small">속보용 모델</span><input type="text" id="mFast" value="claude-haiku-5-5"></label>
           <label><span class="small">후속 기사용 모델</span><input type="text" id="mDeep" value="claude-opus-5-5"></label>
+          <label><span class="small">서버 주소 (GitHub Pages에서 열 때만. 예: https://내서버.onrender.com)</span><input type="text" id="srvUrl" placeholder="비워 두면 이 페이지를 띄운 서버"></label>
+          <label><span class="small">접속 코드 (서버에 정해 둔 경우)</span><input type="password" id="accessCode" autocomplete="off"></label>
         </div>
+        <button id="srvRetry" style="margin-top:8px">서버 다시 연결</button>
       </details>
     </div>
     <div class="actions">
@@ -234,7 +247,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
 const COLORS=['#2f7d63','#3a64b8','#9b4fb0','#b87a1e','#1f8a9e','#b04a6a','#5d7a2a','#6b5bd6'];
-const S={segs:[],names:{},order:[],lv:null,dur:0,file:null,sums:[],summary:'',running:false,ctrl:null,title:'녹취'};
+const S={segs:[],names:{},order:[],lv:null,dur:0,file:null,sums:[],summary:'',running:false,ctrl:null,title:'녹취',events:[],srv:{ok:false,clova:false,claude:false},stt:false};
 
 /* ---------- 시간 ---------- */
 function tc2s(t){t=t.trim().replace(',','.');let s=0;for(const x of t.split(':'))s=s*60+parseFloat(x||0);return s}
@@ -268,10 +281,12 @@ function load(txt,name){
   txt=txt.replace(/\r/g,'').replace(/^﻿/,'');
   const segs=txt.includes('-->')?parseSRT(txt):parseClova(txt);
   if(!segs.length){status('#loadStatus','파일에서 발언을 찾지 못했습니다. 클로바노트 .txt 또는 .srt인지 확인하세요.',true);return}
+  S.events=[];setSegs(segs,name);$('#scriptName').textContent=name;$('#dropScript').classList.add('ok');
+}
+function setSegs(segs,name){
   S.segs=segs.map((s,i)=>({...s,id:i+1,r:null,cue:{}}));S.title=(name||'녹취').replace(/\.[^.]+$/,'');
   S.order=[...new Set(S.segs.map(s=>s.sp))];S.names={};S.order.forEach(k=>S.names[k]=k);S.sums=[];S.summary='';
   S.dur=Math.max(S.dur,S.segs.at(-1).end);
-  $('#scriptName').textContent=name;$('#dropScript').classList.add('ok');
   status('#loadStatus',`발언 ${S.segs.length.toLocaleString()}개 · 화자 ${S.order.length}명 · 길이 ${s2tc(S.segs.at(-1).end)}`);
   computeCues();renderSpk();renderRows();ready();
 }
@@ -306,7 +321,7 @@ function computeCues(){
     const d=Math.max(.3,s.end-s.start),c={rate:s.text.replace(/\s/g,'').length/d};
     if(f){const v=[];for(let k=Math.floor(s.start*f);k<Math.max(Math.floor(s.start*f)+1,Math.ceil(s.end*f))&&k<lv.length;k++)if(!isNaN(lv[k]))v.push(lv[k]);
       if(v.length){v.sort((a,b)=>b-a);const top=v.slice(0,Math.max(1,Math.ceil(v.length/2)));c.db=top.reduce((a,b)=>a+b,0)/top.length}}
-    const p=S.segs[i-1];if(p){c.gap=s.start-p.end;c.ov=p.sp!==s.sp&&s.start<p.end-.2}
+    const p=S.segs[i-1];if(p){c.gap=s.start-p.end;c.ov=p.sp!==s.sp&&s.start<p.end-.2}if(s.conf!=null)c.conf=s.conf;
     s.cue=c;(bySp[s.sp]??={db:[],rate:[]});bySp[s.sp].db.push(c.db);bySp[s.sp].rate.push(c.rate);
   });
   const med={};for(const k in bySp)med[k]={db:median(bySp[k].db),rate:median(bySp[k].rate)};
@@ -317,6 +332,9 @@ function cueText(s){
   if(c.dDb>=10)t.push(`음량 매우 큼(평소+${c.dDb.toFixed(0)}dB)`);else if(c.dDb>=5)t.push(`음량 큼(+${c.dDb.toFixed(0)}dB)`);else if(c.dDb<=-6)t.push(`작은 목소리(${c.dDb.toFixed(0)}dB)`);
   if(s.end-s.start>1.5){if(c.rr>=1.35)t.push('말이 빠름');else if(c.rr<=.65)t.push('말이 느림')}
   if(c.ov)t.push('앞 발언에 끼어듦');if(c.gap>=3)t.push(`앞 침묵 ${Math.round(c.gap)}초`);
+  if(c.conf!=null&&c.conf<.6)t.push(`인식 신뢰도 낮음(${Math.round(c.conf*100)}%)`);
+  const ev=[...new Set((S.events||[]).filter(e=>e.start<s.end&&e.end>s.start-1).map(e=>e.label||e.type).filter(Boolean))];
+  if(ev.length)t.push(`클로바가 감지한 소리: ${ev.join('/')}`);
   return t.join(', ');
 }
 
@@ -408,8 +426,60 @@ function bindDrop(zone,input,fn){
 bindDrop($('#dropScript'),$('#fScript'),async f=>load(await f.text(),f.name));
 bindDrop($('#dropAudio'),$('#fAudio'),f=>{
   S.file=f;$('#audioName').textContent=`${f.name} · ${(f.size/1048576).toFixed(0)}MB`;$('#dropAudio').classList.add('ok');
-  if(player.src)URL.revokeObjectURL(player.src);player.src=URL.createObjectURL(f);analyze(f);
+  if(player.src)URL.revokeObjectURL(player.src);player.src=URL.createObjectURL(f);analyze(f);srvUI();
 });
+
+/* ---------- 서버 연결 (1단계 클로바 · 2단계 Claude) ---------- */
+const base=()=>($('#srvUrl').value.trim()||S.auto||'').replace(/\/$/,'');
+const hdr=()=>{const c=$('#accessCode').value.trim();return c?{'X-Access-Code':c}:{}};
+async function checkSrv(){
+  const tryAt=async b=>{try{const r=await fetch(b+'/api/health',{headers:hdr()});const j=await r.json();return {ok:true,clova:!!j.clova,claude:!!j.claude}}catch(e){return null}};
+  S.auto='';let s=null;
+  if($('#srvUrl').value.trim())s=await tryAt(base());
+  else{if(location.protocol.startsWith('http'))s=await tryAt('');
+    if(!s){s=await tryAt('http://localhost:8000');if(s)S.auto='http://localhost:8000'}}
+  S.srv=s||{ok:false,clova:false,claude:false};srvUI();ready();
+}
+function srvUI(){
+  const s=S.srv,st=$('#srvState');
+  st.textContent=!s.ok?'서버에 연결되지 않았습니다. 터미널에서 python server.py 를 실행한 뒤 http://localhost:8000 으로 여세요. (GitHub Pages에서 열었다면 2단계 ‘모델·서버 설정’에 서버 주소 입력)'
+    :!s.clova?'서버는 켜졌지만 CLOVA 키가 없습니다. .env 에 CLOVA_INVOKE_URL, CLOVA_SECRET_KEY 를 넣고 서버를 다시 켜세요.'
+    :S.file?'준비 완료 — 버튼을 누르면 화자 구분까지 자동으로 받아씁니다.':'준비 완료 — 왼쪽에 녹음 파일을 넣으세요.';
+  st.style.color=s.ok&&s.clova?'var(--g)':'';
+  $('#sttBtn').disabled=!(s.clova&&S.file)||S.stt;
+  $('#claudeState').textContent=s.claude?'서버에 Claude 키가 설정되어 있어 따로 입력하지 않아도 됩니다.':'서버에 Claude 키가 없으면 아래에 직접 입력하세요.';
+  $('#keyBox').hidden=s.claude;
+}
+function upload(fd){return new Promise((res,rej)=>{const x=new XMLHttpRequest();x.open('POST',base()+'/api/stt');for(const[k,v]of Object.entries(hdr()))x.setRequestHeader(k,v);
+  x.upload.onprogress=e=>{if(e.lengthComputable){const p=e.loaded/e.total;$('#sttBar').style.width=(p*30)+'%';$('#sttStatus').textContent=`클로바 서버로 올리는 중… ${Math.round(p*100)}% (${(e.loaded/1048576).toFixed(0)}/${(e.total/1048576).toFixed(0)}MB)`}};
+  x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(e){}x.status<300&&j.job?res(j.job):rej(new Error(j.error||`HTTP ${x.status}`))};
+  x.onerror=()=>rej(new Error('서버에 올리지 못했습니다. 서버가 켜져 있는지 확인하세요.'));x.send(fd)})}
+async function startSTT(){
+  if(!S.file)return;S.stt=true;srvUI();$('#sttBarWrap').hidden=false;$('#sttBar').style.width='0';status('#sttStatus','');
+  const fd=new FormData();fd.append('media',S.file,S.file.name);if($('#useBoost').checked)fd.append('boost',$('#dict').value);
+  const t0=Date.now();
+  try{
+    const job=await upload(fd);
+    for(;;){
+      await new Promise(r=>setTimeout(r,4000));
+      const r=await fetch(`${base()}/api/stt/${job}`,{headers:hdr()});const j=await r.json();
+      const mins=Math.floor((Date.now()-t0)/60000);
+      if(j.status==='done'){
+        const segs=(j.result.segments||[]).map(s=>({start:s.start,end:Math.max(s.end,s.start+.3),sp:s.speaker,text:s.text,conf:s.conf}));
+        if(!segs.length)throw new Error('받아쓴 발언이 없습니다. 음성이 들어 있는 파일인지 확인하세요.');
+        S.events=j.result.events||[];setSegs(segs,S.file.name);$('#sttBar').style.width='100%';
+        status('#sttStatus',`받아쓰기 완료 (${mins}분 걸림) · 아래에서 화자 이름을 정한 뒤 2단계로`);
+        $('#spkBox').scrollIntoView({block:'start',behavior:'smooth'});break;
+      }
+      if(j.status==='error'||!r.ok)throw new Error(j.message||`HTTP ${r.status}`);
+      $('#sttBar').style.width=(30+(j.progress||0)*.7)+'%';
+      status('#sttStatus',`${j.message||'받아쓰는 중'}${j.progress?` · ${Math.round(j.progress)}%`:''} · ${mins}분 경과 (3시간 녹음은 수 분~수십 분 걸릴 수 있어요. 이 창을 닫지 마세요)`);
+    }
+  }catch(e){status('#sttStatus',`오류: ${e.message}`,true)}
+  S.stt=false;srvUI();
+}
+$('#sttBtn').addEventListener('click',startSTT);
+$('#srvRetry').addEventListener('click',checkSrv);
 
 /* ---------- 예시 데이터 (가상의 청문회) ---------- */
 $('#demoBtn').addEventListener('click',()=>{
@@ -425,23 +495,26 @@ const OPT_KEY='ant-opts',KEY_KEY='ant-key';
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}};
 const DEF_TONE='격앙되게, 목소리를 높이며, 울먹이며, 한숨 쉬며, 단호하게, 비꼬듯, 머뭇거리며, 웃으며, 다급하게';
 function opts(){const o={};document.querySelectorAll('[data-opt]').forEach(c=>o[c.dataset.opt]=c.checked);
-  o.mode=document.querySelector('input[name=mode]:checked').value;o.ctx=$('#ctx').value.trim();o.dict=$('#dict').value.trim();o.toneWords=$('#toneWords').value.trim()||DEF_TONE;o.mFast=$('#mFast').value.trim();o.mDeep=$('#mDeep').value.trim();return o}
+  o.mode=document.querySelector('input[name=mode]:checked').value;o.ctx=$('#ctx').value.trim();o.dict=$('#dict').value.trim();o.toneWords=$('#toneWords').value.trim()||DEF_TONE;o.mFast=$('#mFast').value.trim();o.mDeep=$('#mDeep').value.trim();o.srvUrl=$('#srvUrl').value.trim();return o}
 function saveOpts(){store.set(OPT_KEY,JSON.stringify(opts()));if($('#rememberKey').checked)store.set(KEY_KEY,$('#apiKey').value.trim());else store.set(KEY_KEY,null)}
 (()=>{let o={};try{o=JSON.parse(store.get(OPT_KEY)||'{}')}catch(e){}
   document.querySelectorAll('[data-opt]').forEach(c=>{if(o[c.dataset.opt]!=null)c.checked=o[c.dataset.opt]});
   if(o.mode)document.querySelector(`input[name=mode][value="${o.mode==='deep'?'deep':'fast'}"]`).checked=true;
-  $('#ctx').value=o.ctx||'';$('#dict').value=o.dict||'';$('#toneWords').value=o.toneWords||DEF_TONE;if(o.mFast)$('#mFast').value=o.mFast;if(o.mDeep)$('#mDeep').value=o.mDeep;
+  $('#ctx').value=o.ctx||'';$('#dict').value=o.dict||'';$('#toneWords').value=o.toneWords||DEF_TONE;if(o.mFast)$('#mFast').value=o.mFast;if(o.mDeep)$('#mDeep').value=o.mDeep;if(o.srvUrl)$('#srvUrl').value=o.srvUrl;
   const k=store.get(KEY_KEY);if(k){$('#apiKey').value=k;$('#rememberKey').checked=true}})();
 document.querySelectorAll('#step2 input,#step2 textarea').forEach(el=>el.addEventListener('change',()=>{saveOpts();ready()}));
 $('#apiKey').addEventListener('input',ready);
+$('#srvUrl').addEventListener('change',checkSrv);$('#accessCode').addEventListener('change',checkSrv);
 
 /* ---------- Claude 호출 ---------- */
+const hasKey=()=>S.srv.claude||!!$('#apiKey').value.trim();
 function ready(){const has=S.segs.length>0;$('#runBtn').disabled=!has||S.running;['#dlTxt','#dlSrt','#dlMd','#cpTxt'].forEach(k=>$(k).disabled=!has);
-  if(!S.running)status('#runStatus',!has?'먼저 1단계 파일을 불러오세요.':!$('#apiKey').value.trim()?'Anthropic API 키를 넣으면 시작할 수 있습니다.':`발언 ${S.segs.length.toLocaleString()}개를 ${opts().mode==='deep'?'후속 기사용(정밀)':'속보용(빠름)'}으로 정리합니다.`)}
+  if(!S.running)status('#runStatus',!has?'먼저 1단계에서 받아쓰기를 하거나 파일을 불러오세요.':!hasKey()?'Anthropic API 키를 넣으면 시작할 수 있습니다.':`발언 ${S.segs.length.toLocaleString()}개를 ${opts().mode==='deep'?'후속 기사용(정밀)':'속보용(빠름)'}으로 정리합니다.`)}
 async function claude(system,user,model,signal){
-  const key=$('#apiKey').value.trim();
+  const key=$('#apiKey').value.trim(),viaSrv=S.srv.claude;
   for(let attempt=0;;attempt++){
-    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal,headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+    const r=viaSrv?await fetch(base()+'/api/claude',{method:'POST',signal,headers:{'content-type':'application/json',...hdr()},body:JSON.stringify({model,max_tokens:16000,system,user})})
+      :await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal,headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
       body:JSON.stringify({model,max_tokens:16000,system,messages:[{role:'user',content:user}]})});
     let j={};try{j=await r.json()}catch(e){}
     if(r.ok)return (j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('');
@@ -478,7 +551,7 @@ ${job.filter(Boolean).map(s=>'- '+s).join('\n')}
 function chunks(){const out=[];let cur=[],n=0;for(const s of S.segs){const len=s.text.length+80;if(cur.length&&n+len>5000){out.push(cur);cur=[];n=0}cur.push(s);n+=len}if(cur.length)out.push(cur);return out}
 function parseJSON(t){t=t.replace(/^```(?:json)?\s*|\s*```$/g,'').trim();const a=t.indexOf('{'),b=t.lastIndexOf('}');return JSON.parse(t.slice(a,b+1))}
 async function run(){
-  const o=opts();if(!$('#apiKey').value.trim()){status('#runStatus','API 키를 넣어 주세요.',true);return}
+  const o=opts();if(!hasKey()){status('#runStatus','API 키를 넣어 주세요.',true);return}
   saveOpts();S.running=true;S.ctrl=new AbortController();S.sums=[];S.summary='';$('#sumBox').hidden=true;
   $('#runBtn').disabled=true;$('#stopBtn').hidden=false;$('#runBarWrap').hidden=false;$('#runBar').style.width='0';
   const model=o.mode==='deep'?o.mDeep:o.mFast,sys=sysPrompt(o),C=chunks(),head=`사건 개요: ${o.ctx||'(없음)'}\n용어 사전: ${o.dict||'(없음)'}\n\n구간 목록:\n`;
@@ -521,7 +594,7 @@ $('#dlTxt').addEventListener('click',()=>save(`${S.title}_기사용.txt`,txt()))
 $('#dlSrt').addEventListener('click',()=>save(`${S.title}.srt`,srt()));
 $('#dlMd').addEventListener('click',()=>save(`${S.title}_요약.md`,md()));
 $('#cpTxt').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(txt());status('#expStatus','복사했습니다.')}catch(e){status('#expStatus','복사하지 못했습니다. 다운로드를 이용하세요.',true)}});
-ready();
+ready();checkSrv();
 }
 </script>
 </body>
