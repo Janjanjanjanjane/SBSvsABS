@@ -128,6 +128,39 @@ AI-News-Transcriber/
 └── README.md
 ```
 
+## 웹페이지: 방청 녹취 정리기 (`index.html`)
+
+기자가 브라우저에서 바로 쓰는 2단계 도구. 서버 없이 HTML 파일 하나로 동작하며 GitHub Pages로 배포한다.
+
+1. **1단계 – 자동 받아쓰기**: mp3를 올리면 `server.py`가 NAVER CLOVA Speech(장문 인식)로 보내 화자 구분·타임코드·소리 이벤트(박수 등)까지 받아온다. 용어 사전은 인식 힌트(boostings)로 전달.
+   - 이미 받아쓴 클로바노트 `.txt` / `.srt`를 직접 넣는 것도 가능
+   - 화자 이름 변경(참석자 A → 위원장 등)
+   - mp3를 브라우저 안에서 잘라 분석 → 구간별 음량(화자 평소 대비), 말 빠르기, 끼어들기, 침묵 길이 계산
+2. **2단계 – 옵션 체크 후 Claude 정리**
+   - 모드: 속보용(빠른 모델) / 후속 기사용(정밀 모델)
+   - 표현: 감정·어조 `(격앙되게)`, 비언어 `(방청석 웅성)`, 긴 침묵, 끼어들기
+   - 정리: 군말 제거, 반복·말더듬 정리, 음성인식 오류 교정(교정 기록 남김)
+   - 기사 도움: 인용 후보, 검토 필요 구간(숫자·인명·부정 표현), 쟁점 요약·인물별 핵심 발언
+3. **결과**: 타임코드 클릭 → 원음 재생, 3시간 전체 '청취 지도' 타임라인, 검색·필터, 직접 수정, `.txt` / `.srt` / `.md` 내보내기
+
+Claude는 음성을 직접 듣지 못하므로, 페이지가 측정한 음향 수치를 받아쓰기 문장과 함께 보내 감정 표현을 판단하게 한다.
+### 실행 (로컬)
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env      # CLOVA_INVOKE_URL, CLOVA_SECRET_KEY (선택: ANTHROPIC_API_KEY) 채우기
+python server.py          # → http://localhost:8000 접속
+```
+
+- CLOVA 키는 브라우저에 두면 유출되므로 반드시 `server.py`(.env)에만 둔다. **`.env`는 커밋 금지** (`.gitignore` 등록됨).
+- Claude 키를 `.env`에 넣으면 페이지에서 입력할 필요가 없고, 비워 두면 각자 페이지에 입력(브라우저에만 저장).
+
+### GitHub Pages와 함께 쓰기
+
+GitHub Pages는 `index.html`(화면)만 올릴 수 있고 `server.py`는 실행하지 못한다.
+- Pages 주소에서 열 때: 각자 컴퓨터에서 `python server.py`를 켜 두면 자동으로 `http://localhost:8000`에 연결
+- 또는 `server.py`를 Render 같은 무료 서버에 배포(Start command: `gunicorn -w 1 --threads 8 server:app`, 환경변수에 키·`ACCESS_CODE`·`ALLOW_ORIGIN` 설정)한 뒤, 페이지 2단계 '모델·서버 설정'에 서버 주소와 접속 코드 입력
+
 ## 9. 개발 환경 설정 (Getting Started)
 
 개발 환경 구축 이후 실행 방법을 업데이트할 예정이다.
