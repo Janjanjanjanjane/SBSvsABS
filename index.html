@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>방청 녹취 정리기 · AI News Transcriber</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Noto+Serif+KR:wght@700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 법정 기자석의 작업 도구 — 차분하고 정확하게, 꾸밈 없이
+   IDEA: 속기록 원고에 빨간 펜으로 표시하는 교정지
+   PICTURE: 3시간 전체를 한 줄로 보여주는 '청취 지도' 타임라인(음량 + 화자 + 빨간 표시)
+   COLOUR/TYPE: 흰 바탕, 법정 녹색 #173b33, 교정용 주홍 #c8371f / Noto Serif KR 제목 + IBM Plex Sans KR + Plex Mono 타임코드
+   LAYOUT: 상단 녹색 띠 → 1단계 불러오기 → 2단계 옵션 → 결과(재생기·타임라인·원고) */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0f1513);--ink:light-dark(#15191c,#e7ece9);--mute:light-dark(#5d6763,#9aa7a1);
+--g:light-dark(#173b33,#7fc4a8);--gbg:light-dark(#173b33,#12241f);--on-g:#f3f7f5;
+--soft:light-dark(#eef3f0,#17211e);--line:light-dark(#d6dfda,#28342f);
+--red:light-dark(#c8371f,#ff7a5c);--warn:light-dark(#8a5a00,#f0c060);--warnbg:light-dark(#fff4dc,#2b2410)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Noto Serif KR",serif;line-height:1.15;text-wrap:balance;margin:0}
+h1{font-size:clamp(30px,4.4vw,46px)}h2{font-size:clamp(22px,2.6vw,28px)}
+h3{font-size:16px;margin:0 0 8px}
+.mono,.tc{font-family:"IBM Plex Mono",monospace}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+header.band{background:var(--gbg);color:var(--on-g);padding-bottom:32px}
+header p{max-width:62ch;margin:12px 0 0;opacity:.88}
+.flow{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px;font-size:14px}
+.flow span{border:1px solid rgba(255,255,255,.35);border-radius:99px;padding:4px 12px}
+.flow b{font-weight:600}
+section.band+section.band{border-top:1px solid var(--line)}
+.head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-bottom:20px}
+.head .step{font-weight:600;color:var(--g)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+@media(max-width:820px){.grid2,.grid3{grid-template-columns:minmax(0,1fr)}}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:20px;background:var(--soft);display:flex;flex-direction:column;gap:8px;min-height:150px;justify-content:center;transition:border-color .15s}
+.drop.over{border-color:var(--g)}
+.drop.ok{border-style:solid;border-color:var(--g)}
+.drop .name{font-weight:600;overflow-wrap:anywhere}
+.small{font-size:14px;color:var(--mute)}
+.card{border:1px solid var(--line);border-radius:12px;padding:16px}
+button,.btn{font:inherit;font-size:15px;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.pri{background:var(--g);border-color:var(--g);color:light-dark(#fff,#0f1513);font-weight:600}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,[contenteditable]:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+input[type=text],input[type=password],input[type=search],textarea,select{font:inherit;font-size:16px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+textarea{min-height:84px;resize:vertical}
+label.chk{display:flex;gap:10px;align-items:flex-start;padding:8px 0;cursor:pointer}
+label.chk input{width:20px;height:20px;margin-top:3px;accent-color:var(--g);flex:none}
+label.chk small{display:block;color:var(--mute);font-size:13px}
+.modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.mode{border:2px solid var(--line);border-radius:12px;padding:14px 16px;cursor:pointer;display:block}
+.mode:has(input:checked){border-color:var(--g);background:var(--soft)}
+.mode input{accent-color:var(--g);margin-right:6px}
+.mode b{font-size:17px}
+.spk{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:12px}
+.spk label{display:flex;align-items:center;gap:8px;font-size:14px}
+.dot{width:12px;height:12px;border-radius:50%;flex:none;background:var(--c)}
+.bar{height:8px;background:var(--soft);border-radius:4px;overflow:hidden;margin:8px 0}
+.bar i{display:block;height:100%;background:var(--g);width:0;transition:width .3s}
+.status{min-height:24px;font-size:14px;color:var(--mute)}
+.status.err{color:var(--red)}
+.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
+/* 결과 */
+.player{position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 0;border-bottom:1px solid var(--line)}
+.player audio{width:100%}
+.fig{position:relative;height:150px;margin:12px 0 4px;cursor:pointer}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mute)}
+.legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:6px}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0}
+.tools input[type=search]{flex:1 1 220px;width:auto}
+.tools select{width:auto}
+.tools label.chk{padding:0}
+.rows{border-top:1px solid var(--line)}
+.row{display:grid;grid-template-columns:92px 118px minmax(0,1fr) 56px;gap:4px 12px;padding:10px 4px;border-bottom:1px solid var(--line);align-items:start}
+.row.now{background:var(--soft)}
+.row .tc{min-height:32px;padding:2px 6px;font-size:13px;border:0;background:none;color:var(--g);text-align:left;text-decoration:underline;text-underline-offset:3px}
+.who{display:flex;align-items:center;gap:6px;font-weight:600;font-size:14px;padding-top:4px}
+.tx{margin:0;padding-top:2px}
+.tone{color:var(--red);font-style:normal;font-weight:600}
+.nv{color:var(--mute)}
+.body{outline:none;border-radius:4px}
+.body:hover{background:var(--soft)}
+.orig{display:block;font-size:13px;color:var(--mute);margin-top:4px}
+.chkm{grid-column:3/5;font-size:13px;color:var(--warn);background:var(--warnbg);border-radius:6px;padding:4px 8px}
+.qbtn{min-height:32px;padding:2px 8px;font-size:13px;color:var(--mute)}
+.qbtn.on{background:var(--red);border-color:var(--red);color:#fff}
+.row.hide{display:none}
+@media(max-width:640px){.row{grid-template-columns:auto minmax(0,1fr) auto}.row .tx{grid-column:1/4}.chkm{grid-column:1/4}.modes{grid-template-columns:minmax(0,1fr)}}
+.sum{white-space:pre-wrap;background:var(--soft);border-radius:12px;padding:16px 20px;margin-top:16px}
+.empty{padding:32px;text-align:center;color:var(--mute);border:1px dashed var(--line);border-radius:12px}
+details summary{cursor:pointer;min-height:32px;font-weight:500}
+footer{font-size:13px;color:var(--mute)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="wrap">
+    <h1>방청 녹취 정리기</h1>
+    <p>청문회·재판처럼 여러 사람이 3시간 넘게 말한 녹음을, 기자가 바로 기사에 쓸 수 있는 스크립트로 정리합니다. 클로바노트로 받아쓴 결과와 원본 음성을 넣고, 필요한 표시를 골라 Claude에게 맡기세요.</p>
+    <div class="flow"><span><b>1단계</b> 클로바노트 받아쓰기 결과 + mp3</span><span><b>2단계</b> 옵션 선택 → Claude 정리</span><span><b>결과</b> 원음 대조 · 수정 · 내보내기</span></div>
+  </div>
+</header>
+
+<main>
+<section class="band" id="step1">
+  <div class="wrap">
+    <div class="head"><span class="step">1단계</span><h2>클로바노트 결과와 원본 음성 불러오기</h2></div>
+    <div class="grid2">
+      <label class="drop" id="dropScript">
+        <b>받아쓰기 결과 파일</b>
+        <span class="small">클로바노트에서 내려받은 <b>.txt</b>(참석자·시간 포함) 또는 <b>.srt</b></span>
+        <span class="name" id="scriptName"></span>
+        <input type="file" id="fScript" accept=".srt,.txt,text/plain">
+      </label>
+      <label class="drop" id="dropAudio">
+        <b>원본 음성 파일</b>
+        <span class="small"><b>.mp3</b> 권장 · 재생·원음 대조와 음량·말 빠르기 분석에 씁니다</span>
+        <span class="name" id="audioName"></span>
+        <input type="file" id="fAudio" accept="audio/*,.mp3,.m4a,.wav">
+      </label>
+    </div>
+    <details class="small" style="margin-top:12px">
+      <summary>클로바노트에서 파일 받는 법</summary>
+      <p>① 클로바노트에 녹음 파일 업로드 → ② 참석자 수를 맞추고 변환 → ③ 노트 화면의 다운로드 메뉴에서 '음성 기록' 텍스트(.txt) 내려받기. 이 페이지는 "참석자 1 00:12" 다음 줄에 발언이 오는 형식을 읽습니다. 다른 도구로 만든 .srt도 됩니다("화자: 발언" 또는 "[화자] 발언" 형식이면 화자도 구분).</p>
+    </details>
+    <div class="actions">
+      <button id="demoBtn">예시 데이터로 해보기</button>
+      <span class="status" id="loadStatus"></span>
+    </div>
+    <div id="audioProg" hidden><div class="bar"><i id="audioBar"></i></div><div class="status" id="audioStatus"></div></div>
+    <div id="spkBox" hidden>
+      <h3 style="margin-top:20px">화자 이름 정하기</h3>
+      <p class="small" style="margin:0">"참석자 1" 대신 "위원장", "증인 김OO"처럼 바꾸면 결과와 내보내기에 그대로 반영됩니다.</p>
+      <div class="spk" id="spkList"></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="step2">
+  <div class="wrap">
+    <div class="head"><span class="step">2단계</span><h2>기사에 필요한 옵션 고르기</h2></div>
+    <div class="modes">
+      <label class="mode"><input type="radio" name="mode" value="fast" checked><b>속보용</b><br><span class="small">빠른 모델로 앞부분부터 바로 정리. 긴급 현안 기사에.</span></label>
+      <label class="mode"><input type="radio" name="mode" value="deep"><b>후속 기사용</b><br><span class="small">정확한 모델로 천천히 꼼꼼하게. 분석·후속 기사에.</span></label>
+    </div>
+    <div class="grid3">
+      <div class="card">
+        <h3>표현 표시</h3>
+        <label class="chk"><input type="checkbox" data-opt="tone" checked><span>감정·어조 표시<small>(격앙되게), (울먹이며) 등</small></span></label>
+        <label class="chk"><input type="checkbox" data-opt="nv" checked><span>비언어 상황 표시<small>(웃음), (한숨), (방청석 웅성)</small></span></label>
+        <label class="chk"><input type="checkbox" data-opt="pause" checked><span>긴 침묵 표시<small>(7초간 침묵)</small></span></label>
+        <label class="chk"><input type="checkbox" data-opt="overlap" checked><span>끼어들기 표시<small>(말을 끊으며)</small></span></label>
+      </div>
+      <div class="card">
+        <h3>문장 정리</h3>
+        <label class="chk"><input type="checkbox" data-opt="filler" checked><span>군말 지우기<small>어, 음, 그, 저기…</small></span></label>
+        <label class="chk"><input type="checkbox" data-opt="stutter"><span>반복·말더듬 정리<small>"제가 제가 그" → "제가 그"</small></span></label>
+        <label class="chk"><input type="checkbox" data-opt="fixstt" checked><span>음성인식 오류 교정<small>고유명사·띄어쓰기, 고친 내용은 기록</small></span></label>
+      </div>
+      <div class="card">
+        <h3>기사 작성 도움</h3>
+        <label class="chk"><input type="checkbox" data-opt="quote" checked><span>인용 후보 발언 표시<small>제목·인용문으로 쓸 만한 말</small></span></label>
+        <label class="chk"><input type="checkbox" data-opt="risk" checked><span>검토 필요 구간 표시<small>숫자·인명·부정 표현·불분명한 말</small></span></label>
+        <label class="chk"><input type="checkbox" data-opt="summary" checked><span>쟁점 요약 + 인물별 핵심 발언<small>마지막에 한 번 더 Claude 호출</small></span></label>
+        <label class="chk"><input type="checkbox" data-opt="timecode" checked><span>내보낼 때 타임코드 붙이기</span></label>
+      </div>
+    </div>
+    <div class="grid2" style="margin-top:16px">
+      <label><h3>사건 개요 (선택)</h3><textarea id="ctx" placeholder="예: 2026년 12월 국회 과방위 청문회, 증인은 OO통신 대표"></textarea></label>
+      <label><h3>용어 사전 (선택)</h3><textarea id="dict" placeholder="인물명·기관명·사건명을 쉼표로. 예: 김철수 위원장, 과학기술정보통신방송위원회, OO사태"></textarea></label>
+    </div>
+    <label style="display:block;margin-top:12px"><h3>쓸 감정 표현</h3><input type="text" id="toneWords"></label>
+    <div class="card" style="margin-top:16px">
+      <h3>Claude 연결</h3>
+      <label><span class="small">Anthropic API 키 — 이 브라우저 안에서만 쓰이고 저장소에는 올라가지 않습니다.</span><input type="password" id="apiKey" placeholder="sk-ant-..." autocomplete="off"></label>
+      <label class="chk"><input type="checkbox" id="rememberKey"><span>이 브라우저에 키 기억하기<small>공용 컴퓨터에서는 끄세요</small></span></label>
+      <details><summary>모델 설정</summary>
+        <div class="grid2">
+          <label><span class="small">속보용 모델</span><input type="text" id="mFast" value="claude-haiku-5-5"></label>
+          <label><span class="small">후속 기사용 모델</span><input type="text" id="mDeep" value="claude-opus-5-5"></label>
+        </div>
+      </details>
+    </div>
+    <div class="actions">
+      <button class="pri" id="runBtn" disabled>Claude로 정리 시작</button>
+      <button id="stopBtn" hidden>멈추기</button>
+      <span class="status" id="runStatus">먼저 1단계 파일을 불러오세요.</span>
+    </div>
+    <div class="bar" id="runBarWrap" hidden><i id="runBar"></i></div>
+  </div>
+</section>
+
+<section class="band" id="result">
+  <div class="wrap">
+    <div class="head"><span class="step">결과</span><h2>원음과 대조하며 확인하기</h2></div>
+    <div class="player"><audio id="player" controls preload="metadata"></audio>
+      <div class="fig" id="fig" title="누르면 그 시점으로 이동"><canvas id="tl"></canvas></div>
+      <div class="legend"><span><i style="background:var(--mute)"></i>음량</span><span><i style="background:var(--g)"></i>화자별 발언</span><span><i style="background:var(--red)"></i>감정 표시·인용 후보</span><span><i style="background:var(--warn)"></i>검토 필요</span></div>
+    </div>
+    <div class="tools">
+      <input type="search" id="q" placeholder="발언 검색 (예: 몰랐다)">
+      <select id="fSpk"><option value="">모든 화자</option></select>
+      <label class="chk"><input type="checkbox" id="onlyQ"><span>인용 후보만</span></label>
+      <label class="chk"><input type="checkbox" id="onlyChk"><span>검토 필요만</span></label>
+      <label class="chk"><input type="checkbox" id="showOrig"><span>원문 같이 보기</span></label>
+      <label class="chk"><input type="checkbox" id="follow" checked><span>재생 따라가기</span></label>
+    </div>
+    <div id="rows" class="rows"><div class="empty">1단계에서 파일을 불러오면 여기에 발언이 나타납니다. 시간을 누르면 그 부분 원음이 재생되고, 발언은 눌러서 바로 고칠 수 있습니다.</div></div>
+    <div id="sumBox" hidden><h3 style="margin-top:24px">기사용 요약</h3><div class="sum" id="sum"></div></div>
+    <div class="actions">
+      <button id="dlTxt" disabled>기사용 스크립트 (.txt)</button>
+      <button id="dlSrt" disabled>자막 (.srt)</button>
+      <button id="dlMd" disabled>요약 포함 (.md)</button>
+      <button id="cpTxt" disabled>스크립트 복사</button>
+      <span class="status" id="expStatus"></span>
+    </div>
+  </div>
+</section>
+
+<footer class="band"><div class="wrap">AI 정리 결과는 초안입니다. 기사에 인용하기 전에 반드시 원음을 직접 들어 확인하세요. Claude는 음성을 직접 듣지 않고, 받아쓰기 문장과 이 페이지가 음성에서 잰 음량·말 빠르기·끼어들기·침묵 수치를 보고 판단합니다. · 핀테크 AI 응용사례 과제 2 · SBSvsABS</div></footer>
+</main>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const COLORS=['#2f7d63','#3a64b8','#9b4fb0','#b87a1e','#1f8a9e','#b04a6a','#5d7a2a','#6b5bd6'];
+const S={segs:[],names:{},order:[],lv:null,dur:0,file:null,sums:[],summary:'',running:false,ctrl:null,title:'녹취'};
+
+/* ---------- 시간 ---------- */
+function tc2s(t){t=t.trim().replace(',','.');let s=0;for(const x of t.split(':'))s=s*60+parseFloat(x||0);return s}
+function s2tc(s,ms){s=Math.max(0,s||0);const w=Math.floor(s);let r=`${pad(Math.floor(w/3600))}:${pad(Math.floor(w%3600/60))}:${pad(w%60)}`;if(ms)r+=','+String(Math.floor((s-w)*1000)).padStart(3,'0');return r}
+
+/* ---------- 파싱 ---------- */
+const SPK=/^\s*(?:\[([^\]]{1,24})\]|((?:참석자|화자|발언자|Speaker|SPEAKER)[ _]?\d{1,2}|[^\s:：\[\]()]{1,10}(?: [^\s:：\[\]()]{1,10})?)\s*[:：])\s*/;
+function splitSpk(text){const m=text.match(SPK);return m?{sp:(m[1]||m[2]).trim(),text:text.slice(m[0].length).trim()}:{sp:'',text}}
+function parseSRT(txt){
+  const out=[];
+  for(const b of txt.split(/\n\s*\n/)){
+    const L=b.split('\n').map(l=>l.trim()).filter(Boolean);const i=L.findIndex(l=>l.includes('-->'));if(i<0)continue;
+    const [a,c]=L[i].split('-->');const raw=L.slice(i+1).join(' ').replace(/<[^>]+>/g,'').trim();if(!raw)continue;
+    const {sp,text}=splitSpk(raw);out.push({start:tc2s(a),end:tc2s(c.split(' ').filter(Boolean)[0]||a),sp:sp||'화자',text});
+  }
+  for(let k=1;k<out.length;k++)if(out[k].sp==='화자'&&out[k-1].sp)out[k].sp=out[k-1].sp;
+  return out;
+}
+function parseClova(txt){
+  const out=[];let cur=null;const H=/^(.{1,30}?)\s+(\d{1,2}:\d{2}(?::\d{2})?)\s*$/;
+  for(const line of txt.split('\n')){
+    const m=line.trim().match(H);
+    if(m&&!/[.。?!]$/.test(m[1])){cur={start:tc2s(m[2]),end:0,sp:m[1].trim(),text:''};out.push(cur);continue}
+    if(cur&&line.trim())cur.text+=(cur.text?' ':'')+line.trim();
+  }
+  const segs=out.filter(s=>s.text);
+  segs.forEach((s,i)=>{const n=segs[i+1];s.end=n?Math.max(s.start+.5,n.start):s.start+Math.max(2,s.text.length*.2)});
+  return segs;
+}
+function load(txt,name){
+  txt=txt.replace(/\r/g,'').replace(/^﻿/,'');
+  const segs=txt.includes('-->')?parseSRT(txt):parseClova(txt);
+  if(!segs.length){status('#loadStatus','파일에서 발언을 찾지 못했습니다. 클로바노트 .txt 또는 .srt인지 확인하세요.',true);return}
+  S.segs=segs.map((s,i)=>({...s,id:i+1,r:null,cue:{}}));S.title=(name||'녹취').replace(/\.[^.]+$/,'');
+  S.order=[...new Set(S.segs.map(s=>s.sp))];S.names={};S.order.forEach(k=>S.names[k]=k);S.sums=[];S.summary='';
+  S.dur=Math.max(S.dur,S.segs.at(-1).end);
+  $('#scriptName').textContent=name;$('#dropScript').classList.add('ok');
+  status('#loadStatus',`발언 ${S.segs.length.toLocaleString()}개 · 화자 ${S.order.length}명 · 길이 ${s2tc(S.segs.at(-1).end)}`);
+  computeCues();renderSpk();renderRows();ready();
+}
+function status(sel,msg,err){const e=$(sel);e.textContent=msg;e.classList.toggle('err',!!err)}
+
+/* ---------- 음성 분석: 큰 파일을 잘라 8kHz로 풀어 0.5초마다 음량 측정 ---------- */
+async function analyze(file){
+  const W=.5,RATE=8000,CH=3*1024*1024,lv=[];
+  $('#audioProg').hidden=false;
+  const dur=await new Promise(res=>{const a=new Audio();a.preload='metadata';a.onloadedmetadata=()=>res(a.duration||0);a.onerror=()=>res(0);a.src=URL.createObjectURL(file)});
+  S.dur=Math.max(dur,S.dur);
+  const decode=async buf=>{try{return await new OfflineAudioContext(1,1,RATE).decodeAudioData(buf)}catch(e){return null}};
+  const push=ab=>{const n=ab.length,w=Math.round(RATE*W),c0=ab.getChannelData(0),c1=ab.numberOfChannels>1?ab.getChannelData(1):null;
+    for(let i=0;i<n;i+=w){let sum=0;const m=Math.min(n,i+w);for(let j=i;j<m;j++){const v=c1?(c0[j]+c1[j])/2:c0[j];sum+=v*v}lv.push(10*Math.log10(sum/Math.max(1,m-i)+1e-10))}};
+  let fails=0;
+  for(let off=0;off<file.size;off+=CH){
+    const ab=await decode(await file.slice(off,Math.min(file.size,off+CH)).arrayBuffer());
+    if(ab)push(ab);else{fails++;if(dur){const k=Math.round((Math.min(CH,file.size-off)/file.size)*dur/W);for(let i=0;i<k;i++)lv.push(NaN)}}
+    const p=Math.min(1,(off+CH)/file.size);$('#audioBar').style.width=(p*100)+'%';
+    $('#audioStatus').textContent=`음량·말 빠르기 분석 중… ${Math.round(p*100)}%`;
+    await new Promise(r=>setTimeout(r));
+  }
+  if(fails&&fails*CH>=file.size*.5&&file.size<150e6){lv.length=0;const ab=await decode(await file.arrayBuffer());if(ab){push(ab);fails=0}}
+  S.lv=lv.some(v=>!isNaN(v))?Float32Array.from(lv):null;
+  $('#audioStatus').textContent=S.lv?`분석 완료 · ${s2tc(S.dur)} 분량${fails?' (일부 구간은 분석하지 못함)':''}`:'이 형식은 분석하지 못했습니다. 재생과 Claude 정리는 그대로 됩니다 (mp3를 권장).';
+  computeCues();drawTL();
+}
+const median=a=>{const b=a.filter(x=>isFinite(x)).sort((x,y)=>x-y);return b.length?b[b.length>>1]:NaN};
+function computeCues(){
+  const lv=S.lv,f=lv&&S.dur?lv.length/S.dur:0,bySp={};
+  S.segs.forEach((s,i)=>{
+    const d=Math.max(.3,s.end-s.start),c={rate:s.text.replace(/\s/g,'').length/d};
+    if(f){const v=[];for(let k=Math.floor(s.start*f);k<Math.max(Math.floor(s.start*f)+1,Math.ceil(s.end*f))&&k<lv.length;k++)if(!isNaN(lv[k]))v.push(lv[k]);
+      if(v.length){v.sort((a,b)=>b-a);const top=v.slice(0,Math.max(1,Math.ceil(v.length/2)));c.db=top.reduce((a,b)=>a+b,0)/top.length}}
+    const p=S.segs[i-1];if(p){c.gap=s.start-p.end;c.ov=p.sp!==s.sp&&s.start<p.end-.2}
+    s.cue=c;(bySp[s.sp]??={db:[],rate:[]});bySp[s.sp].db.push(c.db);bySp[s.sp].rate.push(c.rate);
+  });
+  const med={};for(const k in bySp)med[k]={db:median(bySp[k].db),rate:median(bySp[k].rate)};
+  S.segs.forEach(s=>{const m=med[s.sp];s.cue.dDb=isFinite(s.cue.db)&&isFinite(m.db)?s.cue.db-m.db:NaN;s.cue.rr=m.rate?s.cue.rate/m.rate:1});
+}
+function cueText(s){
+  const c=s.cue,t=[];
+  if(c.dDb>=10)t.push(`음량 매우 큼(평소+${c.dDb.toFixed(0)}dB)`);else if(c.dDb>=5)t.push(`음량 큼(+${c.dDb.toFixed(0)}dB)`);else if(c.dDb<=-6)t.push(`작은 목소리(${c.dDb.toFixed(0)}dB)`);
+  if(s.end-s.start>1.5){if(c.rr>=1.35)t.push('말이 빠름');else if(c.rr<=.65)t.push('말이 느림')}
+  if(c.ov)t.push('앞 발언에 끼어듦');if(c.gap>=3)t.push(`앞 침묵 ${Math.round(c.gap)}초`);
+  return t.join(', ');
+}
+
+/* ---------- 화면: 화자 ---------- */
+const color=sp=>COLORS[S.order.indexOf(sp)%COLORS.length];
+const nm=s=>S.names[(s.r&&s.r.sp)||s.sp]??s.sp;
+function renderSpk(){
+  $('#spkBox').hidden=!S.order.length;
+  $('#spkList').innerHTML=S.order.map((k,i)=>`<label><span class="dot" style="--c:${COLORS[i%COLORS.length]}"></span><input type="text" data-sp="${esc(k)}" value="${esc(S.names[k])}" aria-label="${esc(k)} 이름"></label>`).join('');
+  $('#fSpk').innerHTML='<option value="">모든 화자</option>'+S.order.map(k=>`<option value="${esc(k)}">${esc(S.names[k])}</option>`).join('');
+}
+$('#spkList').addEventListener('input',e=>{const k=e.target.dataset.sp;if(k==null)return;S.names[k]=e.target.value||k;
+  document.querySelectorAll('.who').forEach(w=>{const s=S.segs[+w.closest('.row').dataset.i];w.lastChild.textContent=nm(s)});
+  const o=[...$('#fSpk').options].find(o=>o.value===k);if(o)o.textContent=S.names[k]});
+
+/* ---------- 화면: 발언 목록 ---------- */
+function rowHTML(s,i){
+  const r=s.r||{},tx=r.tx??s.text,showO=$('#showOrig').checked&&r.tx&&r.tx!==s.text;
+  return `<div class="row" data-i="${i}"><button class="tc" data-t="${s.start}">${s2tc(s.start)}</button>
+  <span class="who"><span class="dot" style="--c:${color(s.sp)}"></span><span>${esc(nm(s))}</span></span>
+  <p class="tx">${r.tone?`<em class="tone">(${esc(r.tone.replace(/^\(|\)$/g,''))})</em> `:''}${r.nv?`<span class="nv">${esc(r.nv)}</span> `:''}<span class="body" contenteditable="plaintext-only" spellcheck="false">${esc(tx)}</span>${showO?`<span class="orig">원문: ${esc(s.text)}</span>`:''}</p>
+  <button class="qbtn${r.q?' on':''}" aria-pressed="${!!r.q}" title="인용 후보">인용</button>
+  ${r.chk?`<div class="chkm">검토: ${esc(r.chk)}</div>`:''}</div>`;
+}
+function renderRows(){
+  if(!S.segs.length)return;
+  $('#rows').innerHTML=S.segs.map(rowHTML).join('');filter();drawTL();
+}
+function renderRow(i){const el=$(`.row[data-i="${i}"]`);if(el){el.outerHTML=rowHTML(S.segs[i],i);filter()}}
+function filter(){
+  const q=$('#q').value.trim(),sp=$('#fSpk').value,oq=$('#onlyQ').checked,oc=$('#onlyChk').checked;
+  document.querySelectorAll('.row').forEach(el=>{const s=S.segs[+el.dataset.i],r=s.r||{};
+    const hit=(!q||((r.tx??s.text)+s.text).includes(q))&&(!sp||s.sp===sp)&&(!oq||r.q)&&(!oc||r.chk);el.classList.toggle('hide',!hit)});
+}
+['#q','#fSpk','#onlyQ','#onlyChk'].forEach(k=>$(k).addEventListener('input',filter));
+$('#showOrig').addEventListener('change',renderRows);
+$('#rows').addEventListener('click',e=>{
+  const row=e.target.closest('.row');if(!row)return;const s=S.segs[+row.dataset.i];
+  if(e.target.closest('.tc'))seek(s.start);
+  if(e.target.closest('.qbtn')){s.r=s.r||{};s.r.q=!s.r.q;renderRow(+row.dataset.i);drawTL()}
+});
+$('#rows').addEventListener('focusout',e=>{if(!e.target.classList.contains('body'))return;const s=S.segs[+e.target.closest('.row').dataset.i];
+  const v=e.target.textContent.trim();if(v!==((s.r&&s.r.tx)??s.text)){s.r=s.r||{};s.r.tx=v}});
+
+/* ---------- 재생 ---------- */
+const player=$('#player');
+function seek(t){if(!player.src){status('#expStatus','원본 음성 파일을 불러오면 그 시점부터 재생됩니다.');return}player.currentTime=t;player.play().catch(()=>{})}
+let lastNow=-1;
+player.addEventListener('timeupdate',()=>{
+  const t=player.currentTime;let lo=0,hi=S.segs.length-1,k=-1;while(lo<=hi){const m=(lo+hi)>>1;if(S.segs[m].start<=t){k=m;lo=m+1}else hi=m-1}
+  if(k!==lastNow){$(`.row[data-i="${lastNow}"]`)?.classList.remove('now');const el=$(`.row[data-i="${k}"]`);el?.classList.add('now');
+    if(el&&$('#follow').checked&&!el.contains(document.activeElement))el.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});lastNow=k}
+  drawTL();
+});
+
+/* ---------- 청취 지도 (타임라인) ---------- */
+const cv=$('#tl'),fig=$('#fig'),probe=document.createElement('i');probe.hidden=true;fig.append(probe);
+function drawTL(){
+  const W=fig.clientWidth,H=fig.clientHeight,dpr=devicePixelRatio||1;if(!W)return;
+  cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,W,H);
+  const col=v=>{probe.style.color=`var(${v})`;return getComputedStyle(probe).color||'#888'};
+  const D=S.dur||1,x=t=>t/D*W,top=10,ah=H-58;
+  g.fillStyle=col('--soft');g.fillRect(0,top,W,ah);
+  if(S.lv){const lv=S.lv,f=lv.length/D;let mn=Infinity,mx=-Infinity;for(const v of lv)if(isFinite(v)){if(v<mn)mn=v;if(v>mx)mx=v}
+    mn=Math.max(mn,mx-50);g.fillStyle=col('--mute');g.globalAlpha=.55;
+    for(let px=0;px<W;px++){let m=-Infinity;const a=Math.floor(px/W*D*f),b=Math.ceil((px+1)/W*D*f);for(let k=a;k<b&&k<lv.length;k++)if(lv[k]>m)m=lv[k];
+      if(isFinite(m)){const h=Math.max(1,(m-mn)/(mx-mn)*ah);g.fillRect(px,top+(ah-h)/2,1,h)}}
+    g.globalAlpha=1}
+  const ly=H-42;
+  for(const s of S.segs){g.fillStyle=color(s.sp);g.fillRect(x(s.start),ly,Math.max(1,x(s.end)-x(s.start)),12)}
+  for(const s of S.segs){const r=s.r;if(!r)continue;
+    if(r.tone||r.q){g.fillStyle=col('--red');g.fillRect(x(s.start)-1,ly+15,3,10)}
+    if(r.chk){g.fillStyle=col('--warn');g.fillRect(x(s.start)-1,ly+27,3,6)}}
+  g.fillStyle=col('--mute');g.font='12px "IBM Plex Mono",monospace';g.textBaseline='top';
+  const step=D>7200?1800:D>1800?600:D>300?60:10,n=Math.floor(D/step);
+  for(let i=1;i<=n;i++){const px=x(i*step);if(W<520&&i%2)continue;g.fillRect(px,top,1,4);const lab=s2tc(i*step).replace(/^00:/,'');const w=g.measureText(lab).width;if(px+w/2<W-2)g.fillText(lab,px-w/2,0)}
+  if(player.src&&isFinite(player.currentTime)){g.fillStyle=col('--ink');g.fillRect(x(player.currentTime),top-4,2,H-top)}
+}
+const ro=new ResizeObserver(drawTL);ro.observe(fig);
+fig.addEventListener('click',e=>{if(!S.dur)return;const r=fig.getBoundingClientRect();seek((e.clientX-r.left)/r.width*S.dur)});
+
+/* ---------- 파일 넣기 ---------- */
+function bindDrop(zone,input,fn){
+  input.addEventListener('change',()=>input.files[0]&&fn(input.files[0]));
+  zone.addEventListener('dragover',e=>{e.preventDefault();zone.classList.add('over')});
+  zone.addEventListener('dragleave',()=>zone.classList.remove('over'));
+  zone.addEventListener('drop',e=>{e.preventDefault();zone.classList.remove('over');const f=e.dataTransfer.files[0];if(f)fn(f)});
+}
+bindDrop($('#dropScript'),$('#fScript'),async f=>load(await f.text(),f.name));
+bindDrop($('#dropAudio'),$('#fAudio'),f=>{
+  S.file=f;$('#audioName').textContent=`${f.name} · ${(f.size/1048576).toFixed(0)}MB`;$('#dropAudio').classList.add('ok');
+  if(player.src)URL.revokeObjectURL(player.src);player.src=URL.createObjectURL(f);analyze(f);
+});
+
+/* ---------- 예시 데이터 (가상의 청문회) ---------- */
+$('#demoBtn').addEventListener('click',()=>{
+  const d=`가상 청문회 예시\n2026.12.01 화 오후 2:00 ・ 1시간 2분\n\n참석자 1 00:00\n지금부터 개인정보 유출 사고 관련 청문회를 시작하겠습니다. 증인은 선서해 주십시오.\n\n참석자 2 00:14\n네 저는 양심에 따라 숨김과 보탬이 없이 사실 그대로 말할 것을 맹세합니다.\n\n참석자 3 00:41\n증인, 유출 사실을 처음 보고받은 게 언제입니까?\n\n참석자 2 00:47\n어 그 음 정확한 날짜는 기억이 잘 안 나는데요 대략 11월 초쯤으로 알고 있습니다.\n\n참석자 3 01:02\n11월 초요? 내부 문건에는 10월 7일에 보고됐다고 돼 있는데 지금 위증하시는 겁니까?\n\n참석자 2 01:12\n아니 그건 실무진 선에서 올라온 거고요 제가 직접 받은 건 아닙니다.\n\n참석자 3 01:18\n대표가 몰랐다는 게 말이 됩니까! 삼천만 명 정보가 털렸는데!\n\n참석자 1 01:27\n위원님 진정하시고요. 방청석도 정숙해 주십시오.\n\n참석자 2 01:40\n제 제가 책임을 회피하려는 게 아니라… 피해자분들께 정말 죄송합니다.\n\n참석자 3 02:02\n그럼 보상 계획은 있습니까? 구체적인 금액을 말해 보세요.\n\n참석자 2 02:13\n일인당 십만 원 상당의 보상을 검토하고 있습니다.\n\n참석자 1 02:25\n이상으로 오늘 질의를 마치겠습니다.`;
+  load(d,'예시_가상청문회.txt');
+  [[6,13],[7,10]].forEach(([i,db])=>{const s=S.segs[i];if(s)s.cue.dDb=db});S.segs[6].cue.ov=true;S.segs[7].cue.ov=true;
+  status('#loadStatus',`예시 데이터(가상의 청문회, 음성 없음) · 발언 ${S.segs.length}개 · 화자 ${S.order.length}명`);
+  S.names={'참석자 1':'위원장','참석자 2':'증인 (OO통신 대표)','참석자 3':'김OO 위원'};renderSpk();renderRows();
+});
+
+/* ---------- 옵션 저장 ---------- */
+const OPT_KEY='ant-opts',KEY_KEY='ant-key';
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}};
+const DEF_TONE='격앙되게, 목소리를 높이며, 울먹이며, 한숨 쉬며, 단호하게, 비꼬듯, 머뭇거리며, 웃으며, 다급하게';
+function opts(){const o={};document.querySelectorAll('[data-opt]').forEach(c=>o[c.dataset.opt]=c.checked);
+  o.mode=document.querySelector('input[name=mode]:checked').value;o.ctx=$('#ctx').value.trim();o.dict=$('#dict').value.trim();o.toneWords=$('#toneWords').value.trim()||DEF_TONE;o.mFast=$('#mFast').value.trim();o.mDeep=$('#mDeep').value.trim();return o}
+function saveOpts(){store.set(OPT_KEY,JSON.stringify(opts()));if($('#rememberKey').checked)store.set(KEY_KEY,$('#apiKey').value.trim());else store.set(KEY_KEY,null)}
+(()=>{let o={};try{o=JSON.parse(store.get(OPT_KEY)||'{}')}catch(e){}
+  document.querySelectorAll('[data-opt]').forEach(c=>{if(o[c.dataset.opt]!=null)c.checked=o[c.dataset.opt]});
+  if(o.mode)document.querySelector(`input[name=mode][value="${o.mode==='deep'?'deep':'fast'}"]`).checked=true;
+  $('#ctx').value=o.ctx||'';$('#dict').value=o.dict||'';$('#toneWords').value=o.toneWords||DEF_TONE;if(o.mFast)$('#mFast').value=o.mFast;if(o.mDeep)$('#mDeep').value=o.mDeep;
+  const k=store.get(KEY_KEY);if(k){$('#apiKey').value=k;$('#rememberKey').checked=true}})();
+document.querySelectorAll('#step2 input,#step2 textarea').forEach(el=>el.addEventListener('change',()=>{saveOpts();ready()}));
+$('#apiKey').addEventListener('input',ready);
+
+/* ---------- Claude 호출 ---------- */
+function ready(){const has=S.segs.length>0;$('#runBtn').disabled=!has||S.running;['#dlTxt','#dlSrt','#dlMd','#cpTxt'].forEach(k=>$(k).disabled=!has);
+  if(!S.running)status('#runStatus',!has?'먼저 1단계 파일을 불러오세요.':!$('#apiKey').value.trim()?'Anthropic API 키를 넣으면 시작할 수 있습니다.':`발언 ${S.segs.length.toLocaleString()}개를 ${opts().mode==='deep'?'후속 기사용(정밀)':'속보용(빠름)'}으로 정리합니다.`)}
+async function claude(system,user,model,signal){
+  const key=$('#apiKey').value.trim();
+  for(let attempt=0;;attempt++){
+    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal,headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+      body:JSON.stringify({model,max_tokens:16000,system,messages:[{role:'user',content:user}]})});
+    let j={};try{j=await r.json()}catch(e){}
+    if(r.ok)return (j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('');
+    if((r.status===429||r.status>=500)&&attempt<3){status('#runStatus',`요청이 몰려 ${5*(attempt+1)}초 뒤 다시 시도합니다…`);await new Promise(res=>setTimeout(res,5000*(attempt+1)));continue}
+    const msg=j.error?.message||`HTTP ${r.status}`;
+    throw new Error(r.status===401?'API 키가 맞지 않습니다.':r.status===404?`모델 이름을 확인하세요 (${model}). ${msg}`:msg);
+  }
+}
+function sysPrompt(o){
+  const job=[];
+  job.push(o.tone?`감정·어조: 화자의 감정이 뚜렷한 구간에만 tone을 채워라. 다음 표현에서 고르고, 꼭 필요하면 비슷한 짧은 부사형을 써라: ${o.toneWords}. cue의 음향 단서(음량 큼, 말이 빠름 등)와 발언 내용이 함께 뒷받침할 때만 넣어라.`:'tone은 항상 빈 문자열.');
+  const nv=[];if(o.nv)nv.push('발언 내용으로 분명히 드러나는 비언어 상황 — (웃음), (한숨), (방청석 웅성), (고성), (책상을 치며) 등');
+  if(o.pause)nv.push('cue에 "앞 침묵 N초"가 5초 이상이면 "(N초간 침묵)"');if(o.overlap)nv.push('cue에 "앞 발언에 끼어듦"이 있으면 "(말을 끊으며)"');
+  job.push(nv.length?`nv(비언어 표시)에 넣을 것: ${nv.join('; ')}. 여러 개면 공백으로 이어라.`:'nv는 항상 빈 문자열.');
+  job.push(o.filler?'군말 지우기: 어, 음, 그, 저기, 뭐 등 뜻 없는 군말을 tx에서 지워라.':'군말은 지우지 마라.');
+  job.push(o.stutter?'반복·말더듬 정리: 같은 말을 되풀이하거나 더듬은 부분은 한 번으로 정리하라.':'반복과 더듬음은 그대로 둬라.');
+  job.push(o.fixstt?'오인식 교정: 용어 사전과 문맥으로 볼 때 명백한 음성인식 오류(고유명사 철자, 띄어쓰기, 문장부호)만 고쳐라. 고친 것은 chk에 "교정: 원래→수정"으로 남겨라.':'단어는 고치지 말고 문장부호만 다듬어라.');
+  job.push(o.risk?'검토 필요: 숫자·금액·날짜, 인명·기관명, 한 글자 차이로 뜻이 반대가 되는 부정/긍정 표현, 알아듣기 어려운 문장이면 chk에 짧은 이유를 써라.':'');
+  job.push(o.quote?'인용 후보: 기사 제목이나 직접 인용으로 쓸 만한 핵심 발언이면 q를 true로. 전체의 10% 이내로 아껴라.':'q는 항상 false.');
+  job.push(o.summary?'sum: 이 묶음에서 오간 내용을 2~3문장으로 요약하고, 중요한 발언에는 [시간]을 붙여라.':'sum은 빈 문자열.');
+  return `너는 청문회·재판을 방청한 기자를 돕는 속기 편집자다. 입력은 음성인식(STT) 결과 구간 목록이다. 각 줄은 JSON이며 id(번호), t(시작 시각), sp(화자), tx(원문), cue(이 페이지가 오디오에서 잰 단서: 같은 화자 평소 대비 음량, 말 빠르기, 끼어들기, 앞 침묵)가 있다. 너는 소리를 직접 듣지 못하니 cue와 글을 근거로 판단한다.
+
+반드시 지킬 것:
+1. 발언의 의미·사실·숫자·주장을 바꾸거나 없는 말을 보태지 마라. 이 기록은 기사에 인용된다.
+2. 확신이 없으면 표시하지 마라. 과하게 표시하는 것보다 빠뜨리는 편이 낫다.
+3. 입력의 모든 id를 순서대로 하나씩 돌려줘라. 구간을 합치거나 나누지 마라.
+
+할 일:
+${job.filter(Boolean).map(s=>'- '+s).join('\n')}
+
+출력: 설명이나 코드블록 없이 JSON 객체 하나만.
+{"items":[{"id":1,"tx":"정리된 발언","tone":"","nv":"","q":false,"chk":""}],"sum":""}`;
+}
+function chunks(){const out=[];let cur=[],n=0;for(const s of S.segs){const len=s.text.length+80;if(cur.length&&n+len>5000){out.push(cur);cur=[];n=0}cur.push(s);n+=len}if(cur.length)out.push(cur);return out}
+function parseJSON(t){t=t.replace(/^```(?:json)?\s*|\s*```$/g,'').trim();const a=t.indexOf('{'),b=t.lastIndexOf('}');return JSON.parse(t.slice(a,b+1))}
+async function run(){
+  const o=opts();if(!$('#apiKey').value.trim()){status('#runStatus','API 키를 넣어 주세요.',true);return}
+  saveOpts();S.running=true;S.ctrl=new AbortController();S.sums=[];S.summary='';$('#sumBox').hidden=true;
+  $('#runBtn').disabled=true;$('#stopBtn').hidden=false;$('#runBarWrap').hidden=false;$('#runBar').style.width='0';
+  const model=o.mode==='deep'?o.mDeep:o.mFast,sys=sysPrompt(o),C=chunks(),head=`사건 개요: ${o.ctx||'(없음)'}\n용어 사전: ${o.dict||'(없음)'}\n\n구간 목록:\n`;
+  let done=0,failed=0;
+  try{
+    for(const c of C){
+      status('#runStatus',`정리 중… ${done+1}/${C.length} 묶음 (${s2tc(c[0].start)}~) · ${model}`);
+      const lines=c.map(s=>JSON.stringify({id:s.id,t:s2tc(s.start),sp:S.names[s.sp]||s.sp,tx:s.text,cue:cueText(s)})).join('\n');
+      try{
+        const res=parseJSON(await claude(sys,head+lines,model,S.ctrl.signal));
+        const byId=new Map((res.items||[]).map(it=>[+it.id,it]));
+        for(const s of c){const it=byId.get(s.id);if(!it)continue;const keepQ=s.r&&s.r.q;
+          s.r={tx:typeof it.tx==='string'&&it.tx.trim()?it.tx.trim():s.text,tone:String(it.tone||'').trim(),nv:String(it.nv||'').trim(),q:!!it.q||!!keepQ,chk:String(it.chk||'').trim()}}
+        if(res.sum)S.sums.push(`[${s2tc(c[0].start)}~${s2tc(c.at(-1).end)}] ${res.sum}`);
+      }catch(e){if(e.name==='AbortError')throw e;if(/API 키|모델 이름/.test(e.message))throw e;failed++;console.warn(e)}
+      done++;$('#runBar').style.width=(done/C.length*100)+'%';renderRows();
+    }
+    if(o.summary&&S.sums.length){
+      status('#runStatus','기사용 요약을 쓰는 중…');
+      const quotes=S.segs.filter(s=>s.r&&s.r.q).map(s=>`[${s2tc(s.start)}] ${S.names[s.sp]||s.sp}${s.r.tone?` (${s.r.tone})`:''}: ${s.r.tx}`).join('\n');
+      S.summary=(await claude('너는 방송·신문 기자의 데스크를 돕는다. 주어진 구간 요약과 인용 후보만 근거로 쓰고, 없는 사실은 만들지 마라. 마크다운 기호(#, *, **) 없이 일반 텍스트로, 아래 세 제목을 그대로 써라.\n\n[핵심 쟁점] 3~5개, 한 줄씩\n[인물별 핵심 발언] 화자별로 [시간] 발언 형식, 원문을 바꾸지 말 것\n[사실 확인이 필요한 부분] 숫자·날짜·엇갈린 주장',
+        `사건 개요: ${o.ctx||'(없음)'}\n\n구간 요약:\n${S.sums.join('\n')}\n\n인용 후보:\n${quotes||'(없음)'}`,model,S.ctrl.signal)).trim();
+      $('#sum').textContent=S.summary;$('#sumBox').hidden=false;
+    }
+    status('#runStatus',failed?`완료 — 단, ${failed}개 묶음은 정리하지 못해 원문 그대로 둡니다. 다시 시작하면 전체를 새로 정리합니다.`:`완료 — ${S.segs.length.toLocaleString()}개 발언을 정리했습니다. 결과에서 원음과 대조하세요.`,!!failed);
+  }catch(e){status('#runStatus',e.name==='AbortError'?`멈췄습니다. ${done}/${C.length} 묶음까지 반영됐습니다.`:`오류: ${e.message}`,e.name!=='AbortError')}
+  S.running=false;$('#stopBtn').hidden=true;$('#runBtn').disabled=false;drawTL();
+}
+$('#runBtn').addEventListener('click',run);
+$('#stopBtn').addEventListener('click',()=>S.ctrl&&S.ctrl.abort());
+
+/* ---------- 내보내기 ---------- */
+function line(s,o,srt){const r=s.r||{},tx=r.tx??s.text,tone=r.tone?`(${r.tone.replace(/^\(|\)$/g,'')}) `:'',nv=r.nv?r.nv+' ':'';
+  return srt?`${S.names[s.sp]||s.sp}: ${tone}${nv}${tx}`:`${o.timecode?`[${s2tc(s.start)}] `:''}${S.names[s.sp]||s.sp}${r.q?' ★':''}: ${tone}${nv}${tx}`}
+function txt(){const o=opts();return `${S.title}\n${o.ctx?o.ctx+'\n':''}정리: ${new Date().toLocaleString('ko-KR')} · ★=인용 후보 · AI 정리 초안이므로 인용 전 원음 확인\n\n`+S.segs.map(s=>line(s,o)).join('\n\n')+(S.summary?`\n\n──────── 기사용 요약 ────────\n${S.summary}`:'')}
+function srt(){return S.segs.map((s,i)=>`${i+1}\n${s2tc(s.start,1)} --> ${s2tc(Math.max(s.end,s.start+.5),1)}\n${line(s,{},1)}`).join('\n\n')+'\n'}
+function md(){const o=opts();return `# ${S.title}\n\n${o.ctx?`> ${o.ctx}\n\n`:''}${S.summary?`## 기사용 요약\n\n${S.summary}\n\n`:''}## 인용 후보\n\n${S.segs.filter(s=>s.r&&s.r.q).map(s=>`- **[${s2tc(s.start)}] ${S.names[s.sp]||s.sp}**: ${(s.r.tone?`(${s.r.tone}) `:'')+s.r.tx}`).join('\n')||'- (없음)'}\n\n## 검토 필요\n\n${S.segs.filter(s=>s.r&&s.r.chk).map(s=>`- [${s2tc(s.start)}] ${s.r.chk}`).join('\n')||'- (없음)'}\n\n## 전체 스크립트\n\n${S.segs.map(s=>line(s,o)).join('\n\n')}\n`}
+function save(name,data){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/plain;charset=utf-8'}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);status('#expStatus',`${name} 저장`)}
+$('#dlTxt').addEventListener('click',()=>save(`${S.title}_기사용.txt`,txt()));
+$('#dlSrt').addEventListener('click',()=>save(`${S.title}.srt`,srt()));
+$('#dlMd').addEventListener('click',()=>save(`${S.title}_요약.md`,md()));
+$('#cpTxt').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(txt());status('#expStatus','복사했습니다.')}catch(e){status('#expStatus','복사하지 못했습니다. 다운로드를 이용하세요.',true)}});
+ready();
+}
+</script>
+</body>
+</html>
